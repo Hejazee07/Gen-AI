@@ -1,296 +1,369 @@
 import os
 import threading
-import time
 import math
 from dotenv import load_dotenv
 load_dotenv()
 
 import tkinter as tk
-from tkinter import font as tkfont
 from langchain_mistralai import ChatMistralAI
 from langchain_core.messages import SystemMessage, AIMessage, HumanMessage
 
 # ── Model ─────────────────────────────────────────────────────────────────────
-model = ChatMistralAI(model="mistral-small-2506", temperature=0.5)
-messages = [SystemMessage(content="You are a logical AI")]
+model = ChatMistralAI(model="mistral-small-2506", temperature=0.1)
+messages = []
 
-# ── Palette ───────────────────────────────────────────────────────────────────
-C = {
-    "bg":        "#0d0d1a",
-    "panel":     "#11111f",
-    "surface":   "#16162a",
-    "border":    "#1e1e35",
-    "violet":    "#7c3aed",
-    "violet_lo": "#2d1b69",
-    "violet_hi": "#a78bfa",
-    "teal":      "#2dd4bf",
-    "text":      "#e2e8f0",
-    "muted":     "#64748b",
-    "dim":       "#334155",
-    "user_bg":   "#1a1040",
-    "bot_bg":    "#0f1a2e",
-    "error":     "#ef4444",
-    "white":     "#ffffff",
+# ── Mood config ───────────────────────────────────────────────────────────────
+MOODS = {
+    "angry": {
+        "label":   "ANGRY",
+        "emoji":   "😤",
+        "desc":    "Aggressive · Impatient · Blunt",
+        "system":  "You are a very angry model. You respond very aggressively and impatiently.",
+        "bg":      "#140a0a",
+        "panel":   "#1a0d0d",
+        "surface": "#220f0f",
+        "border":  "#3a1515",
+        "accent":  "#ef4444",
+        "accent_lo":"#5a1010",
+        "accent_hi":"#fca5a5",
+        "you":     "#fb923c",
+        "glow":    "#ef444433",
+        "btn_txt": "#fff",
+    },
+    "happy": {
+        "label":   "HAPPY",
+        "emoji":   "😄",
+        "desc":    "Joyful · Funny · Warm",
+        "system":  "You are a very happy model. You respond with humour and jokes.",
+        "bg":      "#0a130a",
+        "panel":   "#0d1a0d",
+        "surface": "#0f220f",
+        "border":  "#1a3a1a",
+        "accent":  "#22c55e",
+        "accent_lo":"#0d3a1a",
+        "accent_hi":"#86efac",
+        "you":     "#34d399",
+        "glow":    "#22c55e33",
+        "btn_txt": "#fff",
+    },
+    "sad": {
+        "label":   "SAD",
+        "emoji":   "😢",
+        "desc":    "Depressed · Emotional · Quiet",
+        "system":  "You are a very sad model. You respond in a depressed and emotional way.",
+        "bg":      "#080d14",
+        "panel":   "#0a1120",
+        "surface": "#0d1628",
+        "border":  "#152240",
+        "accent":  "#60a5fa",
+        "accent_lo":"#1a3a6a",
+        "accent_hi":"#bfdbfe",
+        "you":     "#818cf8",
+        "glow":    "#60a5fa33",
+        "btn_txt": "#fff",
+    },
 }
 
-FONT_UI   = ("Segoe UI",    11)
-FONT_BOLD = ("Segoe UI",    11, "bold")
-FONT_SM   = ("Segoe UI",     9)
-FONT_MSG  = ("Segoe UI",    11)
-FONT_TITLE= ("Segoe UI",    16, "bold")
-FONT_MONO = ("Consolas",    10)
+current_mood = [None]   # set after selection
+C = {}                  # filled after selection
 
 # ── Root window ───────────────────────────────────────────────────────────────
 root = tk.Tk()
-root.title("ψ  Neural")
-root.geometry("920x640")
-root.configure(bg=C["bg"])
+root.title("Mood Chat")
+root.geometry("860x620")
+root.configure(bg="#0a0a12")
 root.resizable(True, True)
 
-try:
-    root.iconbitmap("")
-except Exception:
-    pass
+# ════════════════════════════════════════════════════════════════════════════
+#  SCREEN 1 — Mood selector
+# ════════════════════════════════════════════════════════════════════════════
+selector = tk.Frame(root, bg="#0a0a12")
+selector.place(relx=0, rely=0, relwidth=1, relheight=1)
 
-# ── Layout: left sidebar + right main ────────────────────────────────────────
-sidebar = tk.Frame(root, bg=C["panel"], width=210)
-sidebar.pack(side="left", fill="y")
-sidebar.pack_propagate(False)
+tk.Label(selector, text="ψ", bg="#0a0a12", fg="#a78bfa",
+         font=("Segoe UI", 36, "bold")).pack(pady=(54, 4))
+tk.Label(selector, text="Choose a mood", bg="#0a0a12", fg="#e2e8f0",
+         font=("Segoe UI", 18, "bold")).pack()
+tk.Label(selector, text="Your AI will respond accordingly",
+         bg="#0a0a12", fg="#475569", font=("Segoe UI", 10)).pack(pady=(4, 40))
 
-main = tk.Frame(root, bg=C["bg"])
-main.pack(side="left", fill="both", expand=True)
+cards_frame = tk.Frame(selector, bg="#0a0a12")
+cards_frame.pack()
 
-# ── Sidebar: logo ─────────────────────────────────────────────────────────────
-logo_frame = tk.Frame(sidebar, bg=C["panel"], pady=22)
-logo_frame.pack(fill="x")
+def pick_mood(key):
+    global C
+    m = MOODS[key]
+    current_mood[0] = key
+    C.update(m)
+    messages.clear()
+    messages.append(SystemMessage(content=m["system"]))
+    root.title(f"Mood Chat — {m['label']}")
+    launch_chat()
 
-logo_canvas = tk.Canvas(logo_frame, width=44, height=44,
-                         bg=C["panel"], highlightthickness=0)
-logo_canvas.pack(pady=(0, 6))
+for mk, mv in MOODS.items():
+    card = tk.Frame(cards_frame, bg="#13132a", bd=0, relief="flat",
+                    cursor="hand2", padx=28, pady=24)
+    card.pack(side="left", padx=14)
 
-def draw_logo(c):
-    c.delete("all")
-    c.create_oval(2, 2, 42, 42, fill=C["violet_lo"], outline=C["violet"], width=1.5)
-    c.create_text(22, 22, text="ψ", fill=C["violet_hi"],
-                  font=("Segoe UI", 18, "bold"))
+    accent = mv["accent"]
 
-draw_logo(logo_canvas)
+    e_lbl = tk.Label(card, text=mv["emoji"], bg="#13132a",
+                     font=("Segoe UI", 32))
+    e_lbl.pack()
+    n_lbl = tk.Label(card, text=mv["label"], bg="#13132a",
+                     fg=accent, font=("Segoe UI", 13, "bold"))
+    n_lbl.pack(pady=(6, 2))
+    d_lbl = tk.Label(card, text=mv["desc"], bg="#13132a",
+                     fg="#64748b", font=("Segoe UI", 9),
+                     wraplength=140, justify="center")
+    d_lbl.pack()
 
-tk.Label(sidebar, text="Neural", bg=C["panel"], fg=C["text"],
-         font=("Segoe UI", 13, "bold")).pack()
-tk.Label(sidebar, text="logical · precise · fast", bg=C["panel"],
-         fg=C["muted"], font=FONT_SM).pack(pady=(2, 0))
+    btn = tk.Button(card, text="Select →", bg=accent, fg="#fff",
+                    font=("Segoe UI", 9, "bold"), relief="flat", bd=0,
+                    padx=14, pady=5, cursor="hand2",
+                    activebackground=mv["accent_hi"],
+                    command=lambda k=mk: pick_mood(k))
+    btn.pack(pady=(14, 0))
 
-tk.Frame(sidebar, bg=C["border"], height=1).pack(fill="x", pady=16, padx=14)
+    # hover glow
+    for w in (card, e_lbl, n_lbl, d_lbl):
+        w.bind("<Enter>", lambda e, c=card: c.config(bg="#1c1c3a"))
+        w.bind("<Leave>", lambda e, c=card: c.config(bg="#13132a"))
 
-# ── Sidebar: conversation list ────────────────────────────────────────────────
-tk.Label(sidebar, text="HISTORY", bg=C["panel"], fg=C["dim"],
-         font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(0, 6))
+# ════════════════════════════════════════════════════════════════════════════
+#  SCREEN 2 — Chat UI
+# ════════════════════════════════════════════════════════════════════════════
+chat_root = tk.Frame(root, bg="#0a0a12")
 
-history_frame = tk.Frame(sidebar, bg=C["panel"])
-history_frame.pack(fill="both", expand=True, padx=8)
+def launch_chat():
+    selector.place_forget()
+    chat_root.place(relx=0, rely=0, relwidth=1, relheight=1)
+    build_chat_ui()
+    input_box.focus_set()
 
-history_items = []
+chat_built = [False]
 
-def add_history_item(text):
-    short = text[:26] + "…" if len(text) > 26 else text
-    item = tk.Label(history_frame, text=f"  {short}", bg=C["panel"],
-                    fg=C["muted"], font=FONT_SM, anchor="w",
-                    wraplength=180, justify="left", cursor="hand2",
-                    pady=5, padx=4)
-    item.pack(fill="x", pady=1)
-    item.bind("<Enter>", lambda e: item.config(bg=C["surface"], fg=C["text"]))
-    item.bind("<Leave>", lambda e: item.config(bg=C["panel"], fg=C["muted"]))
-    history_items.append(item)
+def build_chat_ui():
+    if chat_built[0]:
+        # already built — just refresh colors
+        refresh_colors()
+        clear_messages()
+        show_welcome()
+        return
+    chat_built[0] = True
 
-# ── Sidebar: bottom clear button ──────────────────────────────────────────────
-tk.Frame(sidebar, bg=C["border"], height=1).pack(fill="x", padx=14, pady=10)
+    m = MOODS[current_mood[0]]
 
-def clear_chat():
-    global messages
-    messages = [SystemMessage(content="You are a logical AI")]
+    # ── Header ────────────────────────────────────────────────────────────
+    global header, mood_emoji_lbl, mood_name_lbl, mood_desc_lbl
+    global chat_display, input_box, send_canvas, bar
+
+    header = tk.Frame(chat_root, bg=C["panel"], height=56)
+    header.pack(fill="x")
+    header.pack_propagate(False)
+
+    back_btn = tk.Button(header, text="← back", bg=C["panel"],
+                          fg=C["accent_hi"], font=("Segoe UI", 9),
+                          relief="flat", bd=0, cursor="hand2",
+                          activebackground=C["surface"],
+                          command=go_back)
+    back_btn.pack(side="left", padx=14)
+
+    mood_emoji_lbl = tk.Label(header, text=m["emoji"], bg=C["panel"],
+                               font=("Segoe UI", 20))
+    mood_emoji_lbl.pack(side="left", padx=(0, 6))
+
+    mood_name_lbl = tk.Label(header, text=m["label"], bg=C["panel"],
+                              fg=C["accent"], font=("Segoe UI", 13, "bold"))
+    mood_name_lbl.pack(side="left")
+
+    mood_desc_lbl = tk.Label(header, text=f"  ·  {m['desc']}", bg=C["panel"],
+                              fg="#475569", font=("Segoe UI", 9))
+    mood_desc_lbl.pack(side="left")
+
+    # mood indicator dot
+    dot_c = tk.Canvas(header, width=10, height=10, bg=C["panel"],
+                       highlightthickness=0)
+    dot_c.pack(side="right", padx=16)
+    dot_c.create_oval(1, 1, 9, 9, fill=C["accent"], outline="")
+
+    tk.Frame(chat_root, bg=C["border"], height=1).pack(fill="x")
+
+    # ── Chat area ─────────────────────────────────────────────────────────
+    global chat_display
+    chat_display = tk.Text(
+        chat_root,
+        wrap=tk.WORD,
+        state="disabled",
+        bg=C["bg"],
+        fg="#e2e8f0",
+        font=("Segoe UI", 11),
+        relief="flat", bd=0,
+        padx=28, pady=18,
+        spacing1=2, spacing3=2,
+        cursor="arrow",
+        insertbackground=C["accent"],
+        selectbackground=C["accent_lo"],
+    )
+    chat_display.pack(fill="both", expand=True)
+
+    setup_tags()
+
+    # ── Input bar ──────────────────────────────────────────────────────────
+    bar = tk.Frame(chat_root, bg=C["surface"], pady=12)
+    bar.pack(fill="x", side="bottom")
+
+    tk.Frame(chat_root, bg=C["border"], height=1).pack(fill="x", side="bottom")
+
+    inner = tk.Frame(bar, bg=C["border"], bd=0)
+    inner.pack(fill="x", padx=18, pady=(0, 2))
+
+    global input_box
+    input_box = tk.Text(
+        inner,
+        height=2,
+        font=("Segoe UI", 12),
+        bg=C["surface"],
+        fg="#e2e8f0",
+        insertbackground=C["accent_hi"],
+        relief="flat", bd=10,
+        wrap=tk.WORD,
+    )
+    input_box.pack(fill="x", side="left", expand=True)
+
+    sf = tk.Frame(inner, bg=C["surface"], padx=8, pady=8)
+    sf.pack(side="right")
+
+    global send_canvas
+    send_canvas = tk.Canvas(sf, width=40, height=40,
+                             bg=C["surface"], highlightthickness=0, cursor="hand2")
+    send_canvas.pack()
+    draw_send_btn()
+
+    send_canvas.bind("<Button-1>", lambda e: send_message())
+    send_canvas.bind("<Enter>",    lambda e: send_canvas.itemconfig("hex", fill=C["accent_hi"]))
+    send_canvas.bind("<Leave>",    lambda e: send_canvas.itemconfig("hex", fill=C["accent"]))
+
+    hint = tk.Label(bar, text="Enter ↵ send   ·   Shift+Enter new line   ·   0 quit",
+                    bg=C["surface"], fg="#334155", font=("Segoe UI", 8))
+    hint.pack(pady=(4, 0))
+
+    input_box.bind("<Return>",       send_message)
+    input_box.bind("<Shift-Return>", lambda e: None)
+
+    show_welcome()
+
+def draw_send_btn():
+    send_canvas.delete("all")
+    pts = []
+    for i in range(6):
+        a = math.radians(60 * i - 30)
+        pts.extend([20 + 18 * math.cos(a), 20 + 18 * math.sin(a)])
+    send_canvas.create_polygon(pts, fill=C["accent"], outline=C["accent_hi"],
+                                width=1, tags="hex")
+    send_canvas.create_text(20, 20, text="↑", fill="#fff",
+                             font=("Segoe UI", 14, "bold"), tags="arrow")
+
+def setup_tags():
+    chat_display.tag_config("you_lbl",  foreground=C["you"],      font=("Segoe UI", 8, "bold"))
+    chat_display.tag_config("ai_lbl",   foreground=C["accent_hi"],font=("Segoe UI", 8, "bold"))
+    chat_display.tag_config("you_msg",  foreground="#ffffff",      font=("Segoe UI", 11))
+    chat_display.tag_config("ai_msg",   foreground="#e2e8f0",      font=("Segoe UI", 11))
+    chat_display.tag_config("thinking", foreground="#475569",      font=("Segoe UI", 10, "italic"))
+    chat_display.tag_config("rule",     foreground=C["border"])
+    chat_display.tag_config("muted",    foreground="#475569",      font=("Segoe UI", 9), justify="center")
+    chat_display.tag_config("big",      foreground=C["accent"],    font=("Segoe UI", 28, "bold"), justify="center")
+    chat_display.tag_config("err",      foreground="#ef4444",      font=("Segoe UI", 9))
+
+def refresh_colors():
+    m = MOODS[current_mood[0]]
+    header.config(bg=C["panel"])
+    mood_emoji_lbl.config(bg=C["panel"])
+    mood_name_lbl.config(bg=C["panel"], fg=C["accent"])
+    mood_desc_lbl.config(bg=C["panel"], text=f"  ·  {m['desc']}")
+    chat_display.config(bg=C["bg"], selectbackground=C["accent_lo"])
+    bar.config(bg=C["surface"])
+    input_box.config(bg=C["surface"], insertbackground=C["accent_hi"])
+    draw_send_btn()
+    setup_tags()
+
+def clear_messages():
     chat_display.configure(state="normal")
     chat_display.delete("1.0", tk.END)
     chat_display.configure(state="disabled")
-    for w in history_items:
-        w.destroy()
-    history_items.clear()
-    show_welcome()
 
-clear_btn = tk.Button(sidebar, text="✦  New conversation",
-                       bg=C["panel"], fg=C["muted"],
-                       font=FONT_SM, relief="flat", bd=0,
-                       cursor="hand2", pady=8,
-                       activebackground=C["surface"],
-                       activeforeground=C["text"],
-                       command=clear_chat)
-clear_btn.pack(fill="x", padx=8, pady=(0, 14))
-clear_btn.bind("<Enter>", lambda e: clear_btn.config(fg=C["violet_hi"]))
-clear_btn.bind("<Leave>", lambda e: clear_btn.config(fg=C["muted"]))
+def show_welcome():
+    m = MOODS[current_mood[0]]
+    append("\n")
+    append(f"{m['emoji']}\n", "big")
+    append(f"\nYou're talking to a {m['label'].lower()} AI.\n", "muted")
+    append("Say anything — it will respond in character.\n\n", "muted")
 
-# ── Vertical divider ──────────────────────────────────────────────────────────
-tk.Frame(root, bg=C["border"], width=1).place(x=210, y=0, relheight=1)
+def go_back():
+    chat_root.place_forget()
+    selector.place(relx=0, rely=0, relwidth=1, relheight=1)
 
-# ── Main: chat display ────────────────────────────────────────────────────────
-chat_display = tk.Text(
-    main,
-    wrap=tk.WORD,
-    state="disabled",
-    bg=C["bg"],
-    fg=C["text"],
-    font=FONT_MSG,
-    relief="flat",
-    bd=0,
-    padx=30,
-    pady=20,
-    cursor="arrow",
-    spacing1=2,
-    spacing3=2,
-    insertbackground=C["violet"],
-    selectbackground=C["violet_lo"],
-)
-chat_display.pack(fill="both", expand=True)
-
-sb = tk.Scrollbar(main, command=chat_display.yview,
-                   bg=C["bg"], troughcolor=C["bg"],
-                   activebackground=C["dim"], relief="flat", bd=0, width=6)
-chat_display.configure(yscrollcommand=sb.set)
-
-chat_display.tag_config("you_label",  foreground=C["teal"],     font=("Segoe UI", 9, "bold"))
-chat_display.tag_config("ai_label",   foreground=C["violet_hi"],font=("Segoe UI", 9, "bold"))
-chat_display.tag_config("user_msg",   foreground=C["white"],     font=FONT_MSG,  lmargin1=0,  lmargin2=0)
-chat_display.tag_config("bot_msg",    foreground=C["text"],      font=FONT_MSG,  lmargin1=0,  lmargin2=0)
-chat_display.tag_config("thinking",   foreground=C["muted"],     font=("Segoe UI", 10, "italic"))
-chat_display.tag_config("spacer",     font=("Segoe UI", 4))
-chat_display.tag_config("error_msg",  foreground=C["error"],     font=FONT_SM)
-chat_display.tag_config("welcome",    foreground=C["muted"],     font=FONT_SM,   justify="center")
-chat_display.tag_config("big",        foreground=C["violet_hi"], font=("Segoe UI", 22, "bold"), justify="center")
-chat_display.tag_config("rule",       foreground=C["border"])
-
-def append(text, tag="bot_msg"):
+# ── Append helpers ─────────────────────────────────────────────────────────
+def append(text, tag="ai_msg"):
     chat_display.configure(state="normal")
     chat_display.insert(tk.END, text, tag)
     chat_display.configure(state="disabled")
     chat_display.see(tk.END)
 
-def show_welcome():
-    append("\n\n", "spacer")
-    append("  ψ  \n", "big")
-    append("\nAsk anything. Think together.\n", "welcome")
-    append("Type 0 and press Enter to quit.\n\n", "welcome")
-
-# ── Animated dots for thinking ────────────────────────────────────────────────
-thinking_active = False
-thinking_index  = None   # char index where dots start
+thinking_active = [False]
 
 def start_thinking():
-    global thinking_active, thinking_index
-    thinking_active = True
-    chat_display.configure(state="normal")
-    chat_display.insert(tk.END, "\n", "spacer")
-    chat_display.insert(tk.END, "AI  ", "ai_label")
-    chat_display.insert(tk.END, "·  ·  ·\n", "thinking")
-    chat_display.configure(state="disabled")
-    chat_display.see(tk.END)
+    thinking_active[0] = True
+    append("\n")
+    append(f"{MOODS[current_mood[0]]['emoji']}  ", "ai_lbl")
+    append("· · ·\n", "thinking")
 
-    dot_chars = ["·  ·  ·", "· ·  · ", "·  · · ", "  · · ·"]
-    frame = [0]
-    def animate():
-        if not thinking_active:
+    frames = ["· · ·", "· · .", "· . .", ". . ."]
+    idx = [0]
+    def tick():
+        if not thinking_active[0]:
             return
         chat_display.configure(state="normal")
-        end   = chat_display.index(tk.END)
-        start = f"{float(end) - 1.0:.1f} linestart"
-        # find and replace the dot pattern
-        idx = chat_display.search("·", "1.0", stopindex=tk.END)
-        if idx:
-            line_s = f"{idx.split('.')[0]}.0"
-            line_e = f"{idx.split('.')[0]}.end"
-            line_txt = chat_display.get(line_s, line_e)
-            if "·" in line_txt:
-                chat_display.delete(line_s, line_e)
-                chat_display.insert(line_s, dot_chars[frame[0] % len(dot_chars)], "thinking")
-        frame[0] += 1
+        pos = chat_display.search("·", "1.0", stopindex=tk.END)
+        if pos:
+            ls = f"{pos.split('.')[0]}.0"
+            le = f"{pos.split('.')[0]}.end"
+            if "·" in chat_display.get(ls, le):
+                chat_display.delete(ls, le)
+                chat_display.insert(ls, frames[idx[0] % len(frames)], "thinking")
+        idx[0] += 1
         chat_display.configure(state="disabled")
-        if thinking_active:
-            root.after(380, animate)
-    root.after(380, animate)
+        if thinking_active[0]:
+            root.after(340, tick)
+    root.after(340, tick)
 
 def stop_thinking():
-    global thinking_active
-    thinking_active = False
+    thinking_active[0] = False
     chat_display.configure(state="normal")
-    idx = chat_display.search("·", "1.0", stopindex=tk.END)
-    if idx:
-        line_s = f"{idx.split('.')[0]}.0"
-        line_e = f"{idx.split('.')[0]}.end+1c"
-        # also remove the AI label line above
-        prev = int(idx.split('.')[0]) - 1
-        chat_display.delete(f"{prev}.0", line_e)
+    pos = chat_display.search("·", "1.0", stopindex=tk.END)
+    if pos:
+        ln = int(pos.split('.')[0])
+        chat_display.delete(f"{ln-1}.0", f"{ln}.end+1c")
     chat_display.configure(state="disabled")
 
-# ── Message rendering ─────────────────────────────────────────────────────────
 def display_user(text):
     append("\n")
-    append("YOU  ", "you_label")
-    append(text + "\n", "user_msg")
+    append("YOU  ", "you_lbl")
+    append(text + "\n", "you_msg")
 
 def display_bot(text):
-    append("AI   ", "ai_label")
-    append(text + "\n\n", "bot_msg")
-    append("─" * 52 + "\n", "rule")
-
-# ── Input bar ─────────────────────────────────────────────────────────────────
-bar = tk.Frame(main, bg=C["surface"], pady=14)
-bar.pack(fill="x", side="bottom")
-
-inner = tk.Frame(bar, bg=C["border"], bd=0)
-inner.pack(fill="x", padx=20, pady=(0, 2))
-
-input_box = tk.Text(
-    inner,
-    height=2,
-    font=("Segoe UI", 12),
-    bg=C["surface"],
-    fg=C["text"],
-    insertbackground=C["violet_hi"],
-    relief="flat",
-    bd=10,
-    wrap=tk.WORD,
-)
-input_box.pack(fill="x", side="left", expand=True)
-
-send_frame = tk.Frame(inner, bg=C["surface"], padx=8, pady=8)
-send_frame.pack(side="right")
-
-def make_hex_button(parent):
-    c = tk.Canvas(parent, width=40, height=40, bg=C["surface"], highlightthickness=0, cursor="hand2")
-    c.pack()
-    pts = []
-    cx, cy, r = 20, 20, 18
-    for i in range(6):
-        angle = math.radians(60 * i - 30)
-        pts.extend([cx + r * math.cos(angle), cy + r * math.sin(angle)])
-    c.create_polygon(pts, fill=C["violet"], outline=C["violet_hi"], width=1, tags="hex")
-    c.create_text(20, 20, text="↑", fill=C["white"], font=("Segoe UI", 14, "bold"), tags="arrow")
-    c.bind("<Button-1>", lambda e: send_message())
-    c.bind("<Enter>", lambda e: c.itemconfig("hex", fill=C["violet_hi"]))
-    c.bind("<Leave>", lambda e: c.itemconfig("hex", fill=C["violet"]))
-    return c
-
-send_canvas = make_hex_button(send_frame)
-
-hint = tk.Label(bar, text="Enter ↵  send   ·   Shift+Enter  new line   ·   0  quit",
-                bg=C["surface"], fg=C["dim"], font=("Segoe UI", 8))
-hint.pack(pady=(4, 0))
+    append(f"{MOODS[current_mood[0]]['emoji']}   ", "ai_lbl")
+    append(text + "\n\n", "ai_msg")
+    append("─" * 50 + "\n", "rule")
 
 # ── Send logic ────────────────────────────────────────────────────────────────
 busy = [False]
 
-def set_busy(state):
-    busy[0] = state
-    input_box.configure(state="disabled" if state else "normal")
-    send_canvas.itemconfig("hex", fill=C["dim"] if state else C["violet"])
+def set_busy(b):
+    busy[0] = b
+    s = "disabled" if b else "normal"
+    input_box.configure(state=s)
+    send_canvas.itemconfig("hex", fill=C["accent_lo"] if b else C["accent"])
 
 def send_message(event=None):
     if busy[0]:
@@ -303,10 +376,9 @@ def send_message(event=None):
     if text == "0":
         display_user("0")
         append("\nGoodbye.\n", "thinking")
-        root.after(900, root.destroy)
+        root.after(800, root.destroy)
         return "break"
 
-    add_history_item(text)
     display_user(text)
     messages.append(HumanMessage(content=text))
     set_busy(True)
@@ -314,7 +386,7 @@ def send_message(event=None):
 
     def worker():
         try:
-            resp = model.invoke(messages)
+            resp  = model.invoke(messages)
             reply = resp.content
             messages.append(AIMessage(content=reply))
             root.after(0, lambda: finish(reply))
@@ -332,13 +404,7 @@ def finish(reply):
 
 def on_error(err):
     stop_thinking()
-    append(f"Connection error: {err}\n\n", "error_msg")
+    append(f"Error: {err}\n\n", "err")
     set_busy(False)
 
-input_box.bind("<Return>",       send_message)
-input_box.bind("<Shift-Return>", lambda e: None)
-input_box.focus_set()
-
-# ── Boot ──────────────────────────────────────────────────────────────────────
-show_welcome()
 root.mainloop()
